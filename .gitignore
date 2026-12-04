@@ -1,0 +1,30 @@
+# ---- secrets: never commit ----
+.env
+.env.*
+!.env.example
+.secret
+*.secret
+
+# ---- raw dumps taken from the tenant: other people's workflows and dashboards, possibly with credentials ----
+research/
+
+# ---- pulled copies and backups of the LIVE dashboard and workflow (tenant data; regenerate with `pull`) ----
+dashboards/pulled/
+dashboards/backups/
+workflows/*.pulled.json
+
+# ---- generated scratch ----
+out/
+node_modules/
+
+# ---- OS and editor ----
+.DS_Store
+*.log
+
+# ---- generated from .env: they embed environment names and hosts, so they are never committed ----
+# (regenerate with: node scripts/build.mjs, node scripts/dashboard.mjs, node scripts/workflow.mjs)
+dql/
+dashboards/hub_overview.json
+dashboards/known-tiles.json
+workflows/hub_collector.json
+workflows/workflow-id.txt
