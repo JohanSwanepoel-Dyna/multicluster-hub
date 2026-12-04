@@ -1,0 +1,20 @@
+{
+  "$schema": "./.dt-app/app.config.schema.json",
+  "environmentUrl": "https://example.apps.dynatrace.com/",
+  "app": {
+    "name": "Multi-cluster hub",
+    "version": "0.0.0",
+    "description": "Ranks what needs attention across Dynatrace environments",
+    "id": "my.multicluster.hub",
+    "scopes": [
+      {
+        "name": "storage:bizevents:read",
+        "comment": "Read the hub business events"
+      },
+      {
+        "name": "storage:buckets:read",
+        "comment": "Read the bucket that holds them"
+      }
+    ]
+  }
+}
