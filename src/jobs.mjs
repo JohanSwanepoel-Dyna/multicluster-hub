@@ -4,7 +4,7 @@
 //   - returns `error` together with records when it partly worked (e.g. inventory ok, metrics failed)
 // Jobs never share state and never wait for each other.
 import { CollectError, getJson, fetchPaged, withContext, MAX_PAGES } from './http.mjs';
-import { linkFor, homeLink } from './links.mjs';
+import { linkFor, homeLink, gen3MonitorId } from './links.mjs';
 import { normaliseProblem, deriveApp } from './normalise.mjs';
 import { HEALTH_METRICS, MAX_ENTITIES, parseMetricSeries, buildHostRecords, buildServiceRecords } from './health.mjs';
 
@@ -141,7 +141,7 @@ export async function syntheticJob(cluster, token, ctx) {
         monitor_id: e.entityId, monitor_name: e.displayName, monitor_type: t.kind,
         availability_pct: a, state: syntheticState(a, th),
         tags: (e.tags ?? []).slice(0, 20).map((x) => (x.value ? `${x.key}:${x.value}` : x.key)),
-        monitor_link: linkFor(cluster, 'synthetic', { entity_id: e.entityId }).url, // home link until templates are verified
+        monitor_link: linkFor(cluster, 'synthetic', { entity_id: e.entityId, gen3_id: gen3MonitorId(e.entityId) }).url, // monitor page; the environment home if the template cannot be filled
         cluster_home_link: homeLink(cluster),
       });
     }
@@ -178,11 +178,13 @@ export const servicesJob = (cluster, token, ctx) =>
   healthJob(cluster, token, ctx, { type: 'SERVICE', fields: '+tags,+managementZones', entity: 'service', build: buildServiceRecords });
 
 // ---------------------------------------------------------------- security findings (RVA)
-// Open security problems (runtime vulnerability analytics) per environment: counts by risk level, plus the worst few
-// for drill-down. Verified on the Managed cluster (354 open, levels CRITICAL/HIGH/MEDIUM/LOW/NONE); needs the
+// Open security problems (runtime vulnerability analytics) per environment: counts by risk level, plus the worst
+// TOP_VULNERABILITIES for drill-down. Verified on the Managed cluster (354 open, levels CRITICAL/HIGH/MEDIUM/LOW/NONE); needs the
 // securityProblems.read scope on the token. Muted findings are counted separately and left out of the levels.
 export const RISK_LEVELS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE'];
-const TOP_VULNERABILITIES = 25;
+// Enough to see how findings spread across environments (the app groups them by package and CVE). The summary record
+// always carries the true counts; if an environment has more open findings than this, the app says the list is partial.
+export const TOP_VULNERABILITIES = 300;
 
 export async function securityJob(cluster, token, ctx) {
   const base = baseOf(cluster);
@@ -216,7 +218,7 @@ export async function securityJob(cluster, token, ctx) {
       risk_level: level(x), risk_score: x.riskAssessment?.riskScore ?? null,
       technology: x.technology ?? null, package_name: x.packageName ?? null,
       cve_ids: (x.cveIds ?? []).slice(0, 5).join(', '),
-      link: linkFor(cluster, 'security', { problem_id: x.securityProblemId }).url, // home link until templates are verified
+      link: linkFor(cluster, 'security', { problem_id: x.securityProblemId }).url, // the environment's vulnerabilities list
       cluster_home_link: homeLink(cluster),
     }));
   return { records: [summary, ...top], pulled: open.length };

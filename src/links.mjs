@@ -26,6 +26,9 @@ export function linkFor(cluster, kind, ids = {}) {
   return { url: homeLink(cluster), fallback: true };
 }
 
+// The Gen3 synthetic app names HTTP monitors HTTP_MONITOR-<hex>; the classic entities API says HTTP_CHECK-<hex>.
+export const gen3MonitorId = (id) => String(id).replace(/^HTTP_CHECK-/, 'HTTP_MONITOR-');
+
 export function homeLink(cluster) {
   return cluster.ui_url ? String(cluster.ui_url).replace(/\/+$/, '') : null;
 }

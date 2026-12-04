@@ -178,7 +178,7 @@ test('synthetic job: availability, state, no_data when the metric is missing', a
   assert.equal(by.silent.state, 'no_data');
   assert.equal(by.silent.availability_pct, null);
   assert.deepEqual(by.checkout.tags, ['owner:team-a']);
-  assert.equal(by.checkout.monitor_link, managed.ui_url);
+  assert.equal(by.checkout.monitor_link, `${managed.ui_url}/ui/http-monitor/HTTP_CHECK-1?gtf=-2h&gf=all`); // the monitor's own page
   assert.ok(!('has_open_problem' in by.checkout), 'open problems are joined at view time');
 });
 
@@ -271,17 +271,17 @@ test('security job: summary counts per risk level, muted kept out of the levels,
   assert.equal(top[0].security_problem_id, '1');           // highest score first
   assert.ok(top.every((t) => t.security_problem_id !== '7'), 'muted findings are not listed');
   assert.equal(top[0].cve_ids, 'CVE-1');
-  assert.equal(top[0].link, managed.ui_url);               // home link until templates are verified
+  assert.equal(top[0].link, `${managed.ui_url}/ui/security/vulnerabilities?gtf=-2h&gf=all`); // the vulnerabilities list
 });
 
 test('security job: zero findings is a real zero; counts are capped lists flagged, never silently cut', async () => {
   const none = await run1('security', securityJob, managed, ctxFor(routed({ '/securityProblems': { securityProblems: [] } })));
   assert.equal(none.r.state, 'ok');
   assert.equal(none.records[0].open_total, 0);
-  const many = Array.from({ length: 40 }, (_, i) => sp(String(i), 'HIGH', i));
+  const many = Array.from({ length: 350 }, (_, i) => sp(String(i), 'HIGH', i));
   const { records } = await run1('security', securityJob, managed, ctxFor(routed({ '/securityProblems': { securityProblems: many } })));
-  assert.equal(records.filter((x) => x['event.type'] === 'hub.vulnerability').length, 25);
-  assert.equal(records[0].high, 40);
+  assert.equal(records.filter((x) => x['event.type'] === 'hub.vulnerability').length, 300);
+  assert.equal(records[0].high, 350);
 });
 
 test('security job: pages are followed; running out of pages flags the counts as a lower bound', async () => {
@@ -429,4 +429,23 @@ test('kubernetes job: zero clusters is ok; a token without entities.read fails t
   const { r, records } = await run1('kubernetes', kubernetesJob, managed, ctxFor(json(403, {})));
   assert.equal(r.status, 'auth_failed');
   assert.equal(records.length, 0);
+});
+
+test('link templates: the working URL shapes for hosts, services, monitors and vulnerabilities, per environment type', async () => {
+  const { linkFor, gen3MonitorId } = await import('../src/links.mjs');
+  const { linksFor } = await import('../config/links.mjs');
+  const mgd = { ui_url: 'https://m.example/e/abc/', link_templates: linksFor('managed') };
+  const saas = { ui_url: 'https://t.example', link_templates: linksFor('saas') };
+  assert.equal(linkFor(mgd, 'service', { entity_id: 'SERVICE-1' }).url, 'https://m.example/e/abc/ui/entity/SERVICE-1?gtf=-2h&gf=all');
+  assert.equal(linkFor(mgd, 'synthetic', { entity_id: 'HTTP_CHECK-1' }).url, 'https://m.example/e/abc/ui/http-monitor/HTTP_CHECK-1?gtf=-2h&gf=all');
+  assert.equal(linkFor(mgd, 'security', {}).url, 'https://m.example/e/abc/ui/security/vulnerabilities?gtf=-2h&gf=all');
+  assert.equal(linkFor(saas, 'host', { entity_id: 'HOST-1' }).url,
+    'https://t.example/ui/apps/dynatrace.infraops/explorer/Compute/Hosts?perspective=Health&sort=healthIndicators%3Adescending&fullPageId=HOST-1');
+  assert.equal(gen3MonitorId('HTTP_CHECK-AB12'), 'HTTP_MONITOR-AB12');
+  assert.equal(gen3MonitorId('SYNTHETIC_TEST-AB12'), 'SYNTHETIC_TEST-AB12'); // only HTTP monitors are mapped
+  assert.equal(linkFor(saas, 'synthetic', { entity_id: 'HTTP_CHECK-1', gen3_id: gen3MonitorId('HTTP_CHECK-1') }).url,
+    'https://t.example/ui/apps/dynatrace.synthetic/monitors?tf=now-2h%3Bnow&perspective=default&sort=healthIndicators%3Adescending&detailsId=HTTP_MONITOR-1&sidebarOpen=false');
+  assert.equal(linkFor(saas, 'security', {}).url,
+    'https://t.example/ui/apps/dynatrace.security.vulnerabilities/vulnerabilities?filter=&pageSize=20&pageIndex=0&sort=dynatraceSecurityScore%3Adesc&from=now-30m&to=now');
+  assert.equal(linkFor(saas, 'synthetic', {}).fallback, true); // no id: the environment home, never a broken URL
 });
