@@ -10,7 +10,7 @@ const orderOf = () => [...PRIORITY.filter((j) => JOB_NAMES.includes(j)), ...JOB_
 
 // Jobs that only make sense for clusters reached through their API. The local hub cluster only has problems,
 // so a failed task for these jobs says nothing about it.
-const SELF_JOBS = ['problems']; // the only job that applies to the hub's own environment; any other (including new) job does not
+const SELF_JOBS = ['problems', 'hosts', 'services', 'security']; // jobs read with DQL on the hub's own environment; any other (including new) job does not apply
 
 function resultFor(jobResults, job, cluster) {
   if (cluster.self && !SELF_JOBS.includes(job)) {

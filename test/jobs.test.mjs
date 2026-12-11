@@ -143,7 +143,40 @@ test('local cluster: problems via DQL with no fetch and no token; other jobs ski
   assert.equal(r.state, 'ok');
   assert.equal(records.length, 2);
   assert.equal(records[0].entity_category, 'Services');
-  for (const job of [syntheticJob, hostsJob, servicesJob, securityJob, kubernetesJob]) assert.equal((await run1('x', job, hub, ctx)).r.state, 'skipped');
+  for (const job of [syntheticJob, kubernetesJob]) assert.equal((await run1('x', job, hub, ctx)).r.state, 'skipped');
+});
+
+test('local cluster: hosts, services and security are read with DQL, keyed by name, with no fetch', async () => {
+  let fetched = false;
+  const queryFn = async (q) => {
+    if (q.includes('dt.host.cpu.usage')) return [{ 'host.name': 'vm-api', cpu: 4.2, mem: 33.8, disk: 22 }, { 'host.name': 'vm-hot', cpu: 95, mem: 40, disk: 10 }, { 'host.name': 'vm-none' }];
+    if (q.includes('dt.service.request.count')) return [{ name: 'claims-api', reqs: 1000, fails: 100, p90: 465431 }, { name: 'idle', reqs: 0, fails: 0, p90: null }];
+    if (q.includes('security.events')) return [
+      { 'vulnerability.id': '1', 'event.description': 'A', 'vulnerability.risk.level': 'HIGH', 'vulnerability.risk.score': 8, 'vulnerability.references.cve': ['CVE-1'], 'affected_entities.vulnerable_components.names': ['a:b:1'] },
+      { 'vulnerability.id': '2', 'event.description': 'B', 'vulnerability.risk.level': 'LOW', 'vulnerability.risk.score': 2 },
+    ];
+    return [];
+  };
+  const ctx = ctxFor(async () => { fetched = true; }, {}, { queryFn });
+  const h = await run1('hosts', hostsJob, hub, ctx);
+  const st = Object.fromEntries(h.records.map((r) => [r.name, r.state]));
+  assert.deepEqual(st, { 'vm-api': 'healthy', 'vm-hot': 'degraded', 'vm-none': 'no_data' });
+  assert.equal(h.records.find((r) => r.name === 'vm-api').cluster, hub.name);
+  const s = await run1('services', servicesJob, hub, ctx);
+  const claims = s.records.find((r) => r.name === 'claims-api');
+  assert.equal(claims.failure_rate_pct, 10);
+  assert.equal(claims.p90_ms, 465.4);
+  assert.equal(claims.state, 'degraded');
+  assert.equal(s.records.find((r) => r.name === 'idle').state, 'no_data');
+  const sec = await run1('security', securityJob, hub, ctx);
+  assert.equal(sec.r.state, 'ok');
+  const sum = sec.records.find((r) => r['event.type'] === 'hub.security');
+  assert.deepEqual([sum.open_total, sum.high, sum.low, sum.critical], [2, 1, 1, 0]);
+  const v = sec.records.filter((r) => r['event.type'] === 'hub.vulnerability');
+  assert.equal(v.length, 2);
+  assert.equal(v[0].package_name, 'a:b:1');
+  assert.equal(v[0].cve_ids, 'CVE-1');
+  assert.equal(fetched, false);
 });
 
 test('local cluster: zero is ok, errors are classified, no runner is config_error', async () => {

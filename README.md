@@ -281,7 +281,7 @@ Views take the **latest record** per entity and apply the freshness rule. Record
 3. **Allow the outbound connection** from the hub: add the environment's API host to the tenant's allowed outbound connections. Without it the status reads `unreachable` with a "host not in allowlist" message.
 4. **Deploy:** `node scripts/wf.mjs push`, then `node scripts/dash.mjs push`. The cluster list and the token slots are generated from `.env`; new dashboard tiles land in the "New tiles (move me)" row.
 
-The environment the hub runs in is the one marked `SELF=true`: it is read with DQL and the workflow's own access, so it needs no token, no API URL and no outbound connection.
+The environment the hub runs in is the one marked `SELF=true`: it is read with DQL and the workflow's own access, so it needs no token, no API URL and no outbound connection. Its problems (`dt.davis.problems`), hosts and services (Grail metrics `dt.host.*` and `dt.service.request.*`, keyed by `host.name` / `service.name`) and security findings (`security.events`) are collected this way, with the same record shapes as the API-based environments. Synthetic monitors and Kubernetes are not collected for it: the tenant has no such data in Grail, so those jobs show as skipped.
 
 ---
 

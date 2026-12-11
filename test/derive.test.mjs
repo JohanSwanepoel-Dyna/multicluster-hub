@@ -87,14 +87,18 @@ test('disabled cluster -> disabled', () => {
   assert.equal(s.job_status_hosts, 'skipped');
 });
 
-test('local cluster: only problems counts; a dead synthetic/hosts/services task does not touch it', () => {
-  const jr = { problems: [res(hub, 'problems', 'ok')], synthetic: null, hosts: null, services: null, security: null, kubernetes: null };
+test('local cluster: problems, hosts, services and security count; a dead synthetic or kubernetes task does not touch it', () => {
+  const jr = { problems: [res(hub, 'problems', 'ok')], hosts: [res(hub, 'hosts', 'ok')], services: [res(hub, 'services', 'ok')], security: [res(hub, 'security', 'ok')], synthetic: null, kubernetes: null };
   const s = one(hub, jr);
   assert.equal(s.status, 'ok');
   assert.equal(s.http_code, null);
-  assert.equal(s.job_status_hosts, 'skipped');
-  const down = one(hub, { ...jr, problems: [res(hub, 'problems', 'failed', { status: 'auth_failed', error: 'missing permission' })] });
-  assert.equal(down.status, 'auth_failed');
+  assert.equal(s.job_status_hosts, 'ok');
+  assert.equal(s.job_status_synthetic, 'skipped');
+  assert.equal(one(hub, { ...jr, hosts: null }).status, 'partial'); // a dead hosts task is a failed job for it too
+  const bad = (job) => [res(hub, job, 'failed', { status: 'auth_failed', error: 'missing permission' })];
+  assert.equal(one(hub, { ...jr, problems: bad('problems') }).status, 'partial');
+  const down = one(hub, { ...jr, problems: bad('problems'), hosts: bad('hosts'), services: bad('services'), security: bad('security') });
+  assert.equal(down.status, 'auth_failed'); // every job that applies failed
 });
 
 test('status error messages are redacted', () => {
@@ -128,7 +132,7 @@ test('a newly added job is never silently ignored: its failure makes the environ
     // a dead collector task for the new job is a failed job too, never a pass
     assert.match(one(managed, { ...allOk(managed), databases: null }).error_message, /databases job: collect_databases task produced no result/);
     // it does not apply to the hub's own environment
-    const hubStatus = one(hub, { problems: [res(hub, 'problems', 'ok')], databases: null, synthetic: null, hosts: null, services: null, security: null, kubernetes: null });
+    const hubStatus = one(hub, { problems: [res(hub, 'problems', 'ok')], hosts: [res(hub, 'hosts', 'ok')], services: [res(hub, 'services', 'ok')], security: [res(hub, 'security', 'ok')], databases: null, synthetic: null, kubernetes: null });
     assert.equal(hubStatus.status, 'ok');
     assert.equal(hubStatus.job_status_databases, 'skipped');
   } finally {

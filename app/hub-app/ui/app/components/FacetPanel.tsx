@@ -39,6 +39,7 @@ export const FacetPanel = () => {
         <Text>Loading…</Text>
       ) : (
         <>
+          <Text>Numbers show open problems.</Text>
           <Group title="Environment" options={opts.clusters} selected={facets.clusters} onToggle={(v) => toggle("clusters", v)} />
           <Group title="Severity" options={opts.severities} selected={facets.severities} onToggle={(v) => toggle("severities", v)} label={nice} />
           <Group title="Application" options={opts.apps} selected={facets.apps} onToggle={(v) => toggle("apps", v)} />

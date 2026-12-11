@@ -171,11 +171,57 @@ async function healthJob(cluster, token, ctx, { type, fields, entity, build }) {
   return { records, pulled: records.length, error: failed ? withContext(failed.reason, 'metrics') : null };
 }
 
+// ---- The hub's own tenant (self): the same records, read with DQL from Grail instead of the classic API.
+// Entities are keyed by host.name / service.name because OpenTelemetry data has no dt.entity.* id. One query per
+// record type; a failed query means no records for that job (never made-up values).
+const dqlHostsQuery = `timeseries cpu = avg(dt.host.cpu.usage), mem = avg(dt.host.memory.usage), disk = max(dt.host.disk.used.percent), by:{host.name}, from:now()-1h, interval:1h
+| filter isNotNull(host.name)
+| fieldsAdd cpu = arrayAvg(cpu), mem = arrayAvg(mem), disk = arrayMax(disk)
+| fields host.name, cpu, mem, disk`;
+// OneAgent services carry their name in dt.service.name, OpenTelemetry ones in service.name; both are read. p90 is the
+// highest p90 of the series that share a name (an upper bound, not an exact percentile across them).
+const dqlServicesQuery = `timeseries reqs = sum(dt.service.request.count), fails = sum(dt.service.request.failure_count), p90 = percentile(dt.service.request.response_time, 90), by:{service.name, dt.service.name}, from:now()-1h, interval:1h
+| fieldsAdd name = coalesce(service.name, dt.service.name), reqs = arraySum(reqs), fails = arraySum(fails), p90 = arrayMax(p90)
+| filter isNotNull(name)
+| summarize reqs = sum(reqs), fails = sum(fails), p90 = max(p90), by:{name}
+| fields name, reqs, fails, p90`;
+const numOrNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+export async function selfHostsJob(cluster, ctx) {
+  if (!ctx.queryFn) throw new CollectError('config_error', 'no DQL runner available for the local cluster');
+  const rows = (await ctx.queryFn(dqlHostsQuery)).filter((r) => r['host.name']);
+  const entities = rows.map((r) => ({ entityId: r['host.name'], displayName: r['host.name'], tags: [] }));
+  const maps = { cpu: new Map(), mem: new Map(), disk: new Map(), avail: new Map() };
+  for (const r of rows) for (const k of ['cpu', 'mem', 'disk']) { const v = numOrNull(r[k]); if (v !== null) maps[k].set(r['host.name'], v); }
+  const records = buildHostRecords(cluster, entities, maps, iso(ctx));
+  return { records, pulled: records.length };
+}
+
+export async function selfServicesJob(cluster, ctx) {
+  if (!ctx.queryFn) throw new CollectError('config_error', 'no DQL runner available for the local cluster');
+  const rows = (await ctx.queryFn(dqlServicesQuery)).filter((r) => r.name);
+  const entities = rows.map((r) => ({ entityId: r.name, displayName: r.name, tags: [] }));
+  const maps = { p90: new Map(), fail: new Map(), reqs: new Map() };
+  for (const r of rows) {
+    const id = r.name;
+    const reqs = numOrNull(r.reqs), fails = numOrNull(r.fails), p90 = numOrNull(r.p90);
+    if (reqs !== null) maps.reqs.set(id, reqs);
+    if (reqs && fails !== null) maps.fail.set(id, (fails / reqs) * 100); // percent of requests
+    if (p90 !== null) maps.p90.set(id, p90); // microseconds, as the classic metric (buildServiceRecords converts)
+  }
+  const records = buildServiceRecords(cluster, entities, maps, iso(ctx));
+  return { records, pulled: records.length };
+}
+
 // hostGroupName is a HOST property only: asking for it on SERVICE returns HTTP 400 (found on a real run).
 export const hostsJob = (cluster, token, ctx) =>
-  healthJob(cluster, token, ctx, { type: 'HOST', fields: '+tags,+managementZones,+properties.hostGroupName', entity: 'host', build: buildHostRecords });
+  cluster.self ? selfHostsJob(cluster, ctx)
+    : healthJob(cluster, token, ctx, { type: 'HOST', fields: '+tags,+managementZones,+properties.hostGroupName', entity: 'host', build: buildHostRecords });
 export const servicesJob = (cluster, token, ctx) =>
-  healthJob(cluster, token, ctx, { type: 'SERVICE', fields: '+tags,+managementZones', entity: 'service', build: buildServiceRecords });
+  cluster.self ? selfServicesJob(cluster, ctx)
+    : healthJob(cluster, token, ctx, { type: 'SERVICE', fields: '+tags,+managementZones', entity: 'service', build: buildServiceRecords });
+hostsJob.supportsSelf = true;
+servicesJob.supportsSelf = true;
 
 // ---------------------------------------------------------------- security findings (RVA)
 // Open security problems (runtime vulnerability analytics) per environment: counts by risk level, plus the worst
@@ -186,7 +232,44 @@ export const RISK_LEVELS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE'];
 // always carries the true counts; if an environment has more open findings than this, the app says the list is partial.
 export const TOP_VULNERABILITIES = 300;
 
+// The hub's own tenant: open, unmuted findings from the latest state report of each vulnerability (security.events).
+const dqlSecurityQuery = `fetch security.events, from:now()-2h
+| filter event.type == "VULNERABILITY_STATE_REPORT_EVENT"
+| sort timestamp desc
+| dedup vulnerability.id
+| filter vulnerability.resolution.status == "OPEN" and vulnerability.mute.status == "NOT_MUTED"
+| fields vulnerability.id, vulnerability.display_id, event.description, vulnerability.risk.level, vulnerability.risk.score, vulnerability.references.cve, vulnerability.technology, affected_entities.vulnerable_components.names
+| sort vulnerability.risk.score desc
+| limit 5000`;
+
+export function selfSecurityRecords(cluster, rows, ts) {
+  const level = (r) => (RISK_LEVELS.includes(r['vulnerability.risk.level']) ? r['vulnerability.risk.level'] : 'NONE');
+  const counts = Object.fromEntries(RISK_LEVELS.map((l) => [l.toLowerCase(), rows.filter((r) => level(r) === l).length]));
+  const summary = {
+    'event.type': 'hub.security', 'event.provider': 'multicluster-hub', timestamp: ts,
+    cluster: cluster.name, cluster_type: cluster.type,
+    open_total: rows.length, ...counts, muted: 0, capped: rows.length >= 5000,
+    cluster_home_link: homeLink(cluster),
+  };
+  const top = rows.slice(0, TOP_VULNERABILITIES).map((r) => ({
+    'event.type': 'hub.vulnerability', 'event.provider': 'multicluster-hub', timestamp: ts,
+    cluster: cluster.name, cluster_type: cluster.type,
+    security_problem_id: String(r['vulnerability.id']), display_id: r['vulnerability.display_id'] ?? null, title: r['event.description'] ?? null,
+    risk_level: level(r), risk_score: numOrNull(r['vulnerability.risk.score']),
+    technology: r['vulnerability.technology'] ?? null, package_name: (r['affected_entities.vulnerable_components.names'] ?? [])[0] ?? null,
+    cve_ids: (r['vulnerability.references.cve'] ?? []).slice(0, 5).join(', '),
+    link: linkFor(cluster, 'security', { problem_id: r['vulnerability.id'] }).url,
+    cluster_home_link: homeLink(cluster),
+  }));
+  return [summary, ...top];
+}
+
 export async function securityJob(cluster, token, ctx) {
+  if (cluster.self) {
+    if (!ctx.queryFn) throw new CollectError('config_error', 'no DQL runner available for the local cluster');
+    const rows = await ctx.queryFn(dqlSecurityQuery);
+    return { records: selfSecurityRecords(cluster, rows, iso(ctx)), pulled: rows.length };
+  }
   const base = baseOf(cluster);
   let url = `${base}/securityProblems?securityProblemSelector=${encodeURIComponent('status("OPEN")')}&pageSize=500&fields=${encodeURIComponent('+riskAssessment')}`;
   const list = [];
@@ -223,6 +306,7 @@ export async function securityJob(cluster, token, ctx) {
     }));
   return { records: [summary, ...top], pulled: open.length };
 }
+securityJob.supportsSelf = true;
 
 // ---------------------------------------------------------------- Kubernetes clusters and nodes
 // Two separate questions, kept apart on purpose:

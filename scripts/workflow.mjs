@@ -175,9 +175,9 @@ export function buildWorkflow({ clusters = defaultClusters, settings = defaultSe
   const collectors = [
     { name: 'problems', jobFn: 'problemsJob', dql: true, x: 0 },
     { name: 'synthetic', jobFn: 'syntheticJob', dql: false, x: 1 },
-    { name: 'hosts', jobFn: 'hostsJob', dql: false, x: 2 },
-    { name: 'services', jobFn: 'servicesJob', dql: false, x: 3 },
-    { name: 'security', jobFn: 'securityJob', dql: false, x: 4 },
+    { name: 'hosts', jobFn: 'hostsJob', dql: true, x: 2 },
+    { name: 'services', jobFn: 'servicesJob', dql: true, x: 3 },
+    { name: 'security', jobFn: 'securityJob', dql: true, x: 4 },
     { name: 'kubernetes', jobFn: 'kubernetesJob', dql: false, x: 5 },
   ];
   const tasks = {

@@ -136,7 +136,7 @@ test('healthy run: every data type ingested by its own task, one status per clus
   assert.equal(count(r.ingested, 'hub.synthetic'), 2);
   assert.equal(count(r.ingested, 'hub.host'), 2);
   assert.equal(count(r.ingested, 'hub.service'), 2);
-  assert.equal(count(r.ingested, 'hub.security'), 2);       // one summary per real cluster
+  assert.equal(count(r.ingested, 'hub.security'), 3);       // one summary per environment, the hub's own too (read with DQL, zero findings here)
   assert.equal(count(r.ingested, 'hub.vulnerability'), 4);  // the two worst of each
   assert.equal(count(r.ingested, 'hub.k8s'), 2);           // one Kubernetes cluster per real environment
   assert.equal(count(r.ingested, 'hub.k8s_node'), 2);      // and its node
@@ -166,7 +166,7 @@ test('a collector task that dies shows up as a failed job for every API cluster,
   assert.equal(r.statuses['managed-a'].status, 'partial');
   assert.match(r.statuses['managed-a'].error, /hosts job: collect_hosts task produced no result/);
   assert.equal(r.statuses['saas-b'].status, 'partial');
-  assert.equal(r.statuses['hub'].status, 'ok');           // hosts do not apply to the local cluster
+  assert.equal(r.statuses['hub'].status, 'partial');      // hosts are read for the local cluster too, so its host job failed as well
   assert.equal(count(r.ingested, 'hub.problem'), 2);             // the other tasks were not affected
   assert.equal(count(r.ingested, 'hub.service'), 2);
 });
