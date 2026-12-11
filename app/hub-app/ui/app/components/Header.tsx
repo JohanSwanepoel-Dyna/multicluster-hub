@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { AppHeader } from "@dynatrace/strato-components/layouts";
+import { CollectNow } from "./CollectNow";
 
 export const Header = () => (
   <AppHeader>
@@ -10,5 +11,8 @@ export const Header = () => (
         Control Tower
       </AppHeader.NavigationItem>
     </AppHeader.Navigation>
+    <AppHeader.ActionItems>
+      <CollectNow />
+    </AppHeader.ActionItems>
   </AppHeader>
 );

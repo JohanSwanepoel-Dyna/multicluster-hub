@@ -7,20 +7,21 @@ import { HubDataProvider } from "./HubData";
 import { Home } from "./pages/Home";
 import { Issue } from "./pages/Issue";
 
+// The provider wraps the header too: its "Collect now" button reloads the same data the pages show.
 export const App = () => (
-  <PageLayout>
-    <PageLayout.Header>
-      <Header />
-    </PageLayout.Header>
-    <PageLayout.Content>
-      <HubDataProvider>
+  <HubDataProvider>
+    <PageLayout>
+      <PageLayout.Header>
+        <Header />
+      </PageLayout.Header>
+      <PageLayout.Content>
         <Shell>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/issue" element={<Issue />} />
           </Routes>
         </Shell>
-      </HubDataProvider>
-    </PageLayout.Content>
-  </PageLayout>
+      </PageLayout.Content>
+    </PageLayout>
+  </HubDataProvider>
 );

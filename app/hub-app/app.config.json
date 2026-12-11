@@ -3,7 +3,7 @@
   "environmentUrl": "https://example.apps.dynatrace.com/",
   "app": {
     "name": "Multi-cluster hub",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "description": "Ranks what needs attention across Dynatrace environments",
     "id": "my.multicluster.hub",
     "scopes": [
@@ -14,6 +14,14 @@
       {
         "name": "storage:buckets:read",
         "comment": "Read the bucket that holds them"
+      },
+      {
+        "name": "automation:workflows:read",
+        "comment": "Find the collector workflow and follow its run"
+      },
+      {
+        "name": "automation:workflows:run",
+        "comment": "Start the collector from the Collect now button"
       }
     ]
   }
